@@ -26,17 +26,60 @@ function fillSelected(){
   for(const checkbox of document.querySelectorAll('#specialty-options input'))checkbox.checked=(h?.specialties||[]).includes(checkbox.value);
   $('chat-example').textContent=`Try: Set ${selected} maximum additional staffed beds to 12.`;
 }
+function renderImpact(){
+  const root=$('impact'), r=state.result, nav=state.navigation;
+  const best=r?.strategies[0], base=r?.strategies.find(s=>s.strategy_id==='baseline');
+  const fmt=n=>n.toFixed(1);
+  const bar=(name,value,max,kind,unit='')=>`<div class="impact-bar ${kind}"><span>${name}</span><span class="track"><i style="width:${100*value/(max||1)}%"></i></span><strong>${fmt(value)}${unit}</strong></div>`;
+  let plan='<p>Recompute the plan to see hospital impact.</p>';
+  if(base && best?.mean_peak!=null){
+    const historical=state.error||state.outdated||state.updating||state.stale_hospitals?.length;
+    const change=best.reduction_pct;
+    const headline=change==null?'Baseline demand is fully covered':change===0?'No change in mean unmet demand':fmt(Math.abs(change))+'% '+(change>0?'less':'more')+' unmet demand';
+    const metrics=[['Unmet bed-days','mean_unmet_bed_days'],['Peak waiting demand','mean_peak'],['Overloaded hospital-days','mean_overload_days']];
+    const peak=Math.max(...base.forecast.concat(best.forecast).map(d=>d.mean_unmet));
+    plan=`<p class="impact-tag">${historical?'Historical plan · check reports and recompute':'Completed simulation'} · ${r.scenarios.count} futures · ${r.scenarios.horizon_days} days</p>
+      <h3>${headline}</h3><p>${fmt(Math.abs(best.avoided_bed_days))} mean unmet bed-days ${best.avoided_bed_days<0?'added':'avoided'} with ${esc(label(best.strategy_id))} · ${best.intervention_cost} illustrative cost units · ${Object.values(best.additional_staffed_beds).reduce((a,b)=>a+b,0)} extra beds · ${fmt(best.mean_transfers)} mean simulated transfers.</p>
+      ${metrics.map(([title,key])=>{const max=Math.max(base[key],best[key]);return '<h4>'+title+'</h4>'+bar('Baseline',base[key],max,'base')+bar('Selected',best[key],max,'selected')}).join('')}
+      <p class="helper">Each pair averages the same demand futures. Peak is the largest daily network queue in each run. Each hospital with waiting demand counts once per day. Plans rank by worst case first, so the mean can differ from the ranking.</p>
+      <details><summary>Daily mean waiting demand</summary><div class="daily-impact">${base.forecast.map((d,i)=>'<h4>Day '+d.day+'</h4>'+bar('Baseline',d.mean_unmet,peak,'base')+bar('Selected',best.forecast[i].mean_unmet,peak,'selected')).join('')}</div></details>`;
+  }
+  const navigation=nav?.total?`<h3>Which requests find a reported match?</h3>
+    <p>Current reports · ${nav.total} equally weighted synthetic requests</p>
+    ${bar('Nearest',100*nav.nearest/nav.total,100,'base','%')}
+    ${bar('HEX',100*nav.matched/nav.total,100,'selected','%')}
+    <p>${nav.nearest} nearest matches versus ${nav.matched} HEX matches. HEX found another eligible facility for ${nav.redirected} requests and returned no match for ${nav.unmatched}.</p>
+    <p>${nav.extra_km==null?'No matched journeys to compare.':fmt(nav.extra_km)+' additional fictional km on average across HEX matches, relative to the nearest facility.'}</p>
+    <p class="helper">Each mapped hospital zone gets two symptom requests, five specialist requests and three resource requests. Both methods are scored using HEX eligibility rules. This measures agreement with reports, not clinical accuracy, actual visits or travel saved.</p>`:'<p>No mapped requests available.</p>';
+  const markup='<h2>Simulated social impact</h2>'+plan+'<div class="navigation-impact">'+navigation+'</div>';
+  if(root.dataset.rendered===markup)return;
+  const expanded=root.querySelector('details')?.open;
+  root.innerHTML=markup;
+  root.dataset.rendered=markup;
+  if(expanded && root.querySelector('details'))root.querySelector('details').open=true;
+}
+
 function renderPlan(){
+  renderImpact();
   const r=state.result;
-  $('plan-state').textContent=state.error?`Planning failed: ${state.error}. Current hospital availability remains accessible.`:state.updating?'Updating recommendations… Your saved changes are queued.':state.outdated?'Previous result is outdated. Recompute to refresh.':'Plan is current';
+  $('plan-state').textContent=state.error?`Planning failed: ${state.error}. Current hospital availability remains accessible.`:state.updating?'Updating recommendations… Your saved changes are queued.':state.stale_hospitals?.length?'Historical scenario only. Refresh expired reports for '+state.stale_hospitals.join(', ')+'.':state.outdated?'Previous result is outdated. Recompute to refresh.':'Plan is current';
   $('plan-inputs').textContent=`Saved network inputs: budget ${state.settings.budget_units} units · ${state.settings.scenario_count} futures · ${state.settings.horizon_days} days. Input versions ${state.status_version}/${state.constraints_version}.`;
   if(!r){$('recommendation').innerHTML='<p class="helper">No completed plan yet. Reported availability is still accessible.</p>';$('strategies').innerHTML='';return;}
   const best=r.strategies[0],baseline=r.strategies.find(s=>s.strategy_id==='baseline'),flex=r.strategies.find(s=>s.strategy_id==='flex_capacity');
   let why=baseline.worst_case_unmet_bed_days<1e-9?'The evaluated futures do not exceed staffed capacity over this horizon, so spending on an intervention does not reduce unmet demand.':best.strategy_id==='baseline'?'No evaluated feasible intervention improves the result under the current limits and budget. Raising a limit alone does not guarantee an improved plan.':`This plan reduces worst-case unmet bed-days from ${baseline.worst_case_unmet_bed_days.toFixed(1)} to ${best.worst_case_unmet_bed_days.toFixed(1)} within the saved budget.`;
-  $('recommendation').innerHTML=`${state.outdated?'<p class="helper">Showing the previous plan until the newly saved inputs finish computing.</p>':''}<p class="recommendation-name">${esc(label(best.strategy_id))}</p><p>${r.detection.alert?'Respiratory surge detected':'No respiratory surge detected'} · ${r.scenarios.count} evaluated futures · ${r.scenarios.horizon_days} days</p><p>${esc(why)}</p><p class="helper">Best among evaluated feasible plans. Generated ${esc(new Date(r.generated_at).toLocaleTimeString())} from versions ${r.status_version}/${r.constraints_version}.</p>`;
+  $('recommendation').innerHTML=`${state.outdated?'<p class="helper">Showing the previous plan until the newly saved inputs finish computing.</p>':''}<p class="recommendation-name">${esc(label(best.strategy_id))}</p><p>${!r.detection.sufficient_history?'Insufficient reporting history':r.detection.alert?'Respiratory surge detected':'No respiratory surge detected'} · ${r.scenarios.count} evaluated futures · ${r.scenarios.horizon_days} days</p><p>${esc(why)}</p><p class="helper">Simulation only. Transfers assume current acceptance and spare capacity. Confirm each transfer with the receiving hospital. Generated ${esc(new Date(r.generated_at).toLocaleTimeString())} from versions ${r.status_version}/${r.constraints_version}.</p>`;
   $('strategies').innerHTML=`<table class="strategy-table"><thead><tr><th>Plan</th><th>Worst unmet bed-days</th><th>Mean unmet bed-days</th><th>Cost units</th></tr></thead><tbody>${r.strategies.map(s=>`<tr class="${s.strategy_id===best.strategy_id?'recommended':''}"><td>${esc(label(s.strategy_id))}</td><td>${s.worst_case_unmet_bed_days.toFixed(1)}</td><td>${s.mean_unmet_bed_days.toFixed(1)}</td><td>${s.intervention_cost}</td></tr>`).join('')}</tbody></table><p class="helper">A bed-day measures one person waiting for a bed for one day. Waiting demand carries forward.</p><p>Proposed extra beds: ${esc(Object.entries(flex?.additional_staffed_beds||{}).map(([id,n])=>`${id}: ${n}`).join(' · '))}</p>`;
   const m=r.ml;
-  if(m?.available){const e=m.evaluation,t=e.temporal_test,u=e.unseen_city_test;$('ml').innerHTML=`<p>${esc(m.model)} trained on ${e.training_rows.toLocaleString()} of ${e.dataset_rows.toLocaleString()} synthetic hospital-days.</p><div class="metric-grid"><div class="metric"><b>${t.mae.toFixed(2)}</b><small>Held-out MAE · admissions/day</small></div><div class="metric"><b>${t.persistence_mae.toFixed(2)}</b><small>Persistence baseline MAE</small></div><div class="metric"><b>${u.mae.toFixed(2)}</b><small>Unseen-city MAE</small></div></div><p>Next-day forecast: ${esc(Object.entries(m.next_day_admissions).map(([id,n])=>`${id}: ${n.toFixed(1)}`).join(' · '))}</p><p class="helper">${esc(e.split)}</p>`;}else $('ml').textContent='Admission model is unavailable. Run the training command.';
+  if(m?.available){const e=m.evaluation,t=e.temporal_test,u=e.unseen_city_test;$('ml').innerHTML=`<p>${esc(m.model)} trained on ${e.training_rows.toLocaleString()} of ${e.dataset_rows.toLocaleString()} synthetic hospital-days.</p><div class="metric-grid"><div class="metric"><b>${t.mae.toFixed(2)}</b><small>Held-out MAE · admissions/day</small></div><div class="metric"><b>${t.persistence_mae.toFixed(2)}</b><small>Persistence baseline MAE</small></div><div class="metric"><b>${u.mae.toFixed(2)}</b><small>Unseen-city MAE</small></div></div><p>Next-day forecast: ${esc(Object.entries(m.next_day_admissions).map(([id,n])=>`${id}: ${n.toFixed(1)}`).join(' · '))}</p><p class="helper">${esc(e.split)}</p>`;}else $('ml').textContent=m?.explanation||'No hospital has seven observed days for a model forecast.';
+  if(m?.observed_days){
+    const gaps=Object.entries(m.observed_days).filter(([,n])=>n<7);
+    $('ml').append(' Reporting through '+m.through_ist+' (IST).');
+    if(gaps.length){
+      const warning=' Limited history. Planning uses average admissions on observed days for '+gaps.map(([id,n])=>id+' ('+n+'/7 days)').join(', ')+'.';
+      $('ml').append(warning);
+      $('plan-state').append(warning);
+    }
+  }
 }
 async function refresh(initial=false){
   if(!user)return;

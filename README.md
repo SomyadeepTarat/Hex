@@ -1,5 +1,7 @@
 # HEX — central hospital network
 
+Read the [India demo assumptions and pilot requirements](docs/india-pilot.md) before presenting. Use fictional inputs only.
+
 Two journeys, one backend and SQLite database:
 
 - **Patient:** select symptoms and area → see a suitable hospital, reasons, alternatives and current reported availability.
@@ -146,3 +148,11 @@ Existing process environment values take precedence over `.env`. Keep credential
 ### License and third-party code
 
 Project code is available under the [MIT License](LICENSE). Bundled Three.js retains its [upstream license notice](src/hex/public/vendor/THREE-LICENSE.txt); dependencies retain their respective licenses. Optional Groq use requires a separate provider account.
+
+## Demonstrating simulated social impact
+
+In the hospital workspace, refresh fictional reports as administrator, load Surge and inspect **Simulated social impact**. Allow additional staffed beds at one hospital and wait for recomputation. Switch to Normal to compare. Expand daily waiting demand to see when queues form.
+
+Hospital bars compare means across identical seeded futures. Each metric has its own scale. The percentage divides baseline minus selected mean unmet bed-days by baseline mean unmet bed-days. A zero baseline has no percentage. Ranking still prioritises worst-case unmet demand. Costs are illustrative units. A bed-day is a unit of waiting demand, so these results cannot establish individual outcomes.
+
+The navigation comparison uses current reports independently of the saved plan. It exhaustively pairs three mapped hospital zones with cough, stomach pain, each of five specialties and each of three resources. Every request weighs equally. Nearest chooses minimum synthetic distance with hospital ID breaking ties. Both methods use the same reported eligibility criteria and all requests remain in the denominator, including abstentions. Extra distance averages only matched requests. Refresh synthetic reports to reproduce fresh conditions. This exercise checks routing behaviour against rules, without clinical ground truth or patient search data.

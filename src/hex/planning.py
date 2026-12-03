@@ -3,6 +3,7 @@ import csv
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from .care_matching import age_state
 from . import db
 from .pipeline import run_analysis
 
@@ -67,7 +68,10 @@ def request_run():
 def state():
     with db.connect() as conn:
         current = versions(conn)
+        now = db.now()
+        stale = [r['hospital_id'] for r in conn.execute('SELECT hospital_id, reported_at FROM reported_status')
+                 if age_state(r['reported_at'], now) != 'current']
         row = conn.execute('SELECT * FROM plan_results ORDER BY id DESC LIMIT 1').fetchone()
     result = json.loads(row['result_json']) if row else None
     outdated = not row or (row['status_version'], row['constraints_version']) != current
-    return dict(result=result, updating=_running, outdated=outdated, error=_error, status_version=current[0], constraints_version=current[1])
+    return dict(result=result, stale_hospitals=stale, updating=_running, outdated=outdated, error=_error, status_version=current[0], constraints_version=current[1])

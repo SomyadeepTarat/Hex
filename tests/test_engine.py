@@ -60,7 +60,8 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(result['status_version'], 1)
 
     def test_transfer_conservation(self):
-        statuses = [dict(hospital_id='A', staffed_general_beds=10, occupied_general_beds=10), dict(hospital_id='B', staffed_general_beds=10, occupied_general_beds=0)]
+        from datetime import datetime, timezone
+        statuses = [dict(hospital_id='A', staffed_general_beds=10, occupied_general_beds=10), dict(hospital_id='B', staffed_general_beds=10, occupied_general_beds=0, accepting_patients=True, reported_at=datetime.now(timezone.utc).isoformat())]
         future = dict(length_of_stay_days=5, arrivals=[{'A': 10, 'B': 9}])
         r = simulate(future, statuses, transfer_limits={'A': 5})
         self.assertEqual(r['transferred_patients'], 1)

@@ -12,6 +12,7 @@ from .facility_recommendation import recommend_facilities
 from .constraint_parser import parse_constraint_message
 from .privacy.gate import sanitize_batch
 from .care_matching import interpret, match_care, explain_with_groq
+from .impact import benchmark
 from . import groq
 
 app = FastAPI(title='HEX central hospital system')
@@ -227,6 +228,7 @@ def update_settings(payload: Settings, user=Depends(operator)):
 @app.get('/api/planning/state')
 def state(user=Depends(operator)):
     result = planning.state()
+    result["navigation"] = benchmark(hospital_rows()[0], db.now())
     with db.connect() as conn:
         result['constraints'] = [dict(r) for r in conn.execute('SELECT * FROM hospital_constraints') if user['role'] == 'government' or r['hospital_id'] == user['hospital_id']]
         result['settings'] = dict(conn.execute('SELECT * FROM network_settings WHERE id=1').fetchone())

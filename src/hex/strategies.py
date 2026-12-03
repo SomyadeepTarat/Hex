@@ -1,4 +1,6 @@
 """Compare fixed, feasible actions on identical futures."""
+from datetime import datetime, timezone
+from statistics import mean
 from math import isfinite
 from .facility_recommendation import records
 from .simulation import simulate
@@ -51,15 +53,27 @@ def compare_strategies(futures, statuses, constraints, budget_units):
                 affordable -= 1
     candidates = [('baseline', {}, {}, 0), ('flex_capacity', allocation, {}, sum(allocation.values()) * 10),
                   ('redistribution', {}, transfer_allocation, sum(transfer_allocation.values()) * horizon)]
+    as_of = datetime.now(timezone.utc)
     output = []
     for name, extra, transfers, cost in candidates:
-        runs = [simulate(f, statuses, extra, transfers) for f in futures]
+        runs = [simulate(f, statuses, extra, transfers, as_of=as_of) for f in futures]
         values = [r['unmet_bed_days'] for r in runs]
-        output.append(dict(strategy_id=name, feasible=True, additional_staffed_beds=extra,
+        queues = [[sum(day['unmet_demand'].values()) for day in run['daily']] for run in runs]
+        overload = [sum(n > 1e-9 for day in run['daily'] for n in day['unmet_demand'].values())
+                    for run in runs]
+        output.append(dict(mean_peak=mean(max(q) for q in queues),
+                           mean_overload_days=mean(overload),
+                           mean_transfers=mean(r['transferred_patients'] for r in runs),
+                           strategy_id=name, feasible=True, additional_staffed_beds=extra,
                            transfer_out_limit_per_day=transfers, intervention_cost=cost,
                            worst_case_unmet_bed_days=max(values), mean_unmet_bed_days=sum(values) / len(values),
                            fraction_scenarios_without_unmet_demand=sum(v < 1e-9 for v in values) / len(values),
-                           forecast=[dict(day=d + 1, mean_occupancy=sum(sum(r['daily'][d]['occupancy'].values()) for r in runs) / len(runs),
+                           forecast=[dict(day=d + 1, mean_unmet=mean(q[d] for q in queues), mean_occupancy=sum(sum(r['daily'][d]['occupancy'].values()) for r in runs) / len(runs),
                                           worst_unmet_demand=max(sum(r['daily'][d]['unmet_demand'].values()) for r in runs)) for d in range(horizon)]))
+    baseline = next(s['mean_unmet_bed_days'] for s in output if s['strategy_id'] == 'baseline')
+    for strategy in output:
+        avoided = baseline - strategy['mean_unmet_bed_days']
+        strategy['avoided_bed_days'] = avoided
+        strategy['reduction_pct'] = 100 * avoided / baseline if baseline > 1e-9 else None
     output.sort(key=lambda s: (s['worst_case_unmet_bed_days'], s['mean_unmet_bed_days'], s['intervention_cost'], s['strategy_id']))
     return output

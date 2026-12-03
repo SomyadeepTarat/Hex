@@ -1,4 +1,5 @@
 """Resource-aware navigation. Explicit needs and reported facts, not diagnosis."""
+from functools import lru_cache
 import json
 import re
 from pathlib import Path
@@ -123,6 +124,11 @@ def age_state(value, now):
     except (ValueError, TypeError):
         return 'unknown'
 
+@lru_cache(maxsize=1)
+def demo_distances():
+    return json.loads((ROOT / 'data/synthetic/demo_distances.json').read_text())
+
+
 def match_care(needs, zone_id, hospitals, now):
     if needs['emergency']:
         return dict(emergency_guidance_required=True, guidance='Seek immediate emergency assistance through your local emergency service. Do not wait for this hospital finder.', suggested_hospital_id=None, suggested_facility=None, alternatives=[], explanation='Emergency guidance takes priority over distance and availability ranking.', facts=[], limitations=['This tool cannot diagnose or assess an emergency.'])
@@ -131,7 +137,7 @@ def match_care(needs, zone_id, hospitals, now):
     specialty = needs['requested_specialty']
     # Ordinary symptoms can suggest a category, without inferring diagnosis or admission.
     preferred = specialty or ('pediatrics' if 'child_care' in tags else 'dermatology' if 'rash' in tags else 'orthopedics' if 'joint_pain' in tags else None)
-    distances = json.loads((ROOT / 'data/synthetic/demo_distances.json').read_text()).get(zone_id, {})
+    distances = demo_distances().get(zone_id, {})
     candidates = []
     for h in hospitals:
         staffed, occupied = h.get('staffed_general_beds'), h.get('occupied_general_beds')

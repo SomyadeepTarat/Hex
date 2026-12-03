@@ -101,21 +101,30 @@ def train(output=MODEL_PATH):
     return metrics
 
 def forecast_cases(cases, hospitals):
-    from datetime import date, timedelta
+    from datetime import timedelta
+    from .reporting import reporting_day
     if not MODEL_PATH.exists():
         return dict(available=False, explanation='Train the admission model first.'), {}
     model = json.loads(MODEL_PATH.read_text())
     if not cases:
         return dict(available=False, explanation='No hospital case history.'), {}
-    end = max(date.fromisoformat(str(c['reported_at'])[:10]) for c in cases)
-    predictions = {}
+    dated = [(reporting_day(c['reported_at']), c) for c in cases]
+    end = max(day for day, _ in dated)
+    predictions, observed = {}, {}
     for h in hospitals:
-        own = [c for c in cases if c['hospital_id'] == h['hospital_id']]
-        history = [sum(str(c['reported_at'])[:10] == (end - timedelta(days=d)).isoformat() and str(c['admitted']).lower() == 'true' for c in own) for d in range(6, -1, -1)]
-        recent = [c for c in own if str(c['reported_at'])[:10] == end.isoformat()]
+        hid = h['hospital_id']
+        week = {end - timedelta(days=d): [] for d in range(6, -1, -1)}
+        for day, case in dated:
+            if case['hospital_id'] == hid and day in week:
+                week[day].append(case)
+        observed[hid] = sum(bool(rows) for rows in week.values())
+        if observed[hid] < 7:
+            continue
+        history = [sum(str(c['admitted']).lower() == 'true' for c in rows) for rows in week.values()]
+        recent = week[end]
         share = sum('cough' in c['symptoms'] or 'shortness_of_breath' in c['symptoms'] for c in recent) / max(1, len(recent))
         predictions[h['hospital_id']] = predict(model, features(history, share, (end + timedelta(days=1)).weekday()))
-    return dict(available=True, model='Ridge autoregression', next_day_admissions=predictions, evaluation=model['evaluation'], residual_std=model['residual_std']), predictions
+    return dict(available=bool(predictions), observed_days=observed, through_ist=end.isoformat(), model='Ridge autoregression', next_day_admissions=predictions, evaluation=model['evaluation'], residual_std=model['residual_std']), predictions
 
 if __name__ == '__main__':
     print(json.dumps(train(), indent=2))
