@@ -83,7 +83,12 @@ function renderPlan(){
 }
 async function refresh(initial=false){
   if(!user)return;
-  if(refreshTask){await refreshTask;if(initial)initializeForms();return;}
+  // A poll started before a save may contain the previous plan and audit history.
+  // Wait for it, then read again so the save always observes committed inputs.
+  while(refreshTask){
+    try{await refreshTask;}catch{/* Retry with a fresh request below. */}
+  }
+  if(!user)return;
   refreshTask=(async()=>{
     const [network,next,audit]=await Promise.all([api('/public/hospitals'),api('/planning/state'),api('/audit')]);hospitals=network.hospitals;state=next;
     const ownHospital=hospitals.find(h=>h.hospital_id===user.hospital_id);
@@ -117,8 +122,8 @@ bindForm('constraints-form','constraints-feedback',async form=>{const data=numer
 bindForm('settings-form','settings-feedback',async form=>{const data=numericValues(form);await api('/planning/settings','PUT',data);feedback('settings-feedback',`Saved: ${data.budget_units} budget units, ${data.scenario_count} futures, ${data.horizon_days} days. A fresh plan is queued.`);});
 $('rerun').onclick=async()=>{try{await api('/planning/run','POST');notice('Recomputation queued.');await refresh();}catch(e){notice(e.message);}};
 $('chat-form').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button');button.disabled=true;feedback('chat-feedback','Interpreting your planning request…');$('proposal').textContent='';try{const p=await api('/chat/proposals','POST',{message:new FormData(e.currentTarget).get('message'),hospital_id:selected});proposalId=p.proposal_id;feedback('chat-feedback',p.action==='propose_change'?'Preview ready. Review and Apply to save.':p.explanation,p.action==='unsupported'||p.action==='clarify');if(p.action==='propose_change'){$('proposal').innerHTML=`<div class="proposal"><b>${esc(p.target)} · ${esc(label(p.field))}</b><p>${esc(p.old_value)} → ${esc(p.new_value)}</p><p>No change has been saved yet.</p><button id="apply">Apply change & recompute</button></div>`;$('apply').onclick=async()=>{const applyButton=$('apply');applyButton.disabled=true;try{await api(`/chat/proposals/${proposalId}/apply`,'POST');$('proposal').textContent=`Applied ${label(p.field)}: ${p.new_value}. Preparedness is recomputing; operational beds are unchanged.`;feedback('chat-feedback','Change saved and audited.');await refresh(true);}catch(err){feedback('chat-feedback',err.message,true);applyButton.disabled=false;}};}else if(p.current_constraints)$('proposal').textContent=JSON.stringify(p.current_constraints,null,2);}catch(err){feedback('chat-feedback',err.message,true);}finally{button.disabled=false;}};
-for(const mode of ['normal','surge'])$(mode).onclick=async()=>{try{await api(`/demo/feed/${mode}`,'POST');feedback('settings-feedback',`Loaded ${mode} synthetic feed. Recomputing; public symptom searches remain separate.`);await refresh();}catch(e){feedback('settings-feedback',e.message,true);}};
+for(const mode of ['normal','surge'])$(mode).onclick=async()=>{try{await api(`/demo/feed/${mode}`,'POST');$('plan-state').textContent='Updating recommendations…';feedback('settings-feedback',`Loaded ${mode} synthetic feed. Recomputing; public symptom searches remain separate.`);await refresh();}catch(e){feedback('settings-feedback',e.message,true);}};
 if(token)enter().catch(e=>{notice(e.message);sessionStorage.removeItem('hexToken');token=null;$('workspace').hidden=true;$('login').hidden=false;});
-setInterval(()=>refresh().catch(e=>notice(e.message)),5000);
+setInterval(()=>{if(!refreshTask)refresh().catch(e=>notice(e.message));},5000);
 
 $('refresh-reports').onclick=async()=>{const button=$('refresh-reports');button.disabled=true;try{const r=await api('/demo/refresh-reports','POST');feedback('settings-feedback',r.message);await refresh();}catch(e){feedback('settings-feedback',e.message,true);}finally{button.disabled=false;}};

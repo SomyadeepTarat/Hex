@@ -1,5 +1,7 @@
 # HEX — central hospital network
 
+For the hackathon, use the [rehearsed three-minute script, setup and judge Q&A](docs/presentation.md).
+
 Read the [India demo assumptions and pilot requirements](docs/india-pilot.md) before presenting. Use fictional inputs only.
 
 Two journeys, one backend and SQLite database:
@@ -85,7 +87,7 @@ GROQ_MODEL=openai/gpt-oss-20b
 
 Restart the server after configuration changes, then explicitly check **Use Groq** in the patient finder. Your symptom description and selected tags are sent to Groq only for that submitted request. Public requests are not persisted as cases or stored in ordinary application logs. No API key is returned to the browser. A configured key is not a guarantee of working billing/model permissions; provider errors are shown, with a local fallback.
 
-Groq extracts allowlisted symptom tags; inferred specialist/resource requirements need confirmation instead of silently becoming hard requirements. For explanations, Groq selects and orders IDs of server-verified factual sentences. The app renders those sentences verbatim, so the model cannot invent capabilities, distances or a different hospital. This is deliberately grounded explanation curation rather than unrestricted clinical prose. Emergency cues bypass model requests. Groq uses the official Groq Chat Completions endpoint with structured outputs, a 12-second request timeout, at most 1,000 output tokens per call, and a process-wide limit of eight calls per minute. A free-text submission uses at most two calls; automatic five-second refreshes use local matching and make no Groq requests.
+Groq extracts allowlisted symptom tags; inferred specialist/resource requirements need confirmation instead of silently becoming hard requirements. For explanations, Groq selects and orders IDs of server-verified factual sentences. The app renders those sentences verbatim, so the model cannot invent capabilities, distances or a different hospital. This is deliberately grounded explanation curation rather than unrestricted clinical prose. Emergency cues bypass model requests. Groq uses the official Groq Chat Completions endpoint with structured outputs, a 12-second request timeout, at most 1,000 output tokens per call, and a maximum of three simultaneous calls per process. There is no local per-minute cap. Provider quotas still apply. Keep this unauthenticated demo on loopback. A free-text submission uses at most two calls; automatic five-second refreshes use local matching and make no Groq requests.
 
 References: [Groq structured outputs](https://console.groq.com/docs/structured-outputs). Emergency bypass cues include severe breathing difficulty and chest pain; see [NHS symptom guidance](https://www.nhs.uk/symptoms/shortness-of-breath/). The finite demo cue list is not a validated triage system.
 

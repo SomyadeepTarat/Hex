@@ -1,7 +1,6 @@
 """Bounded server-side Groq Chat Completions integration with schema validation."""
 import json
 import socket
-import time
 import threading
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
@@ -11,8 +10,6 @@ class ProviderUnavailable(Exception):
     pass
 
 _slots = threading.BoundedSemaphore(3)
-_lock = threading.Lock()
-_calls = []
 
 def configured():
     key, model = provider_config()
@@ -22,12 +19,6 @@ def structured(task, data, properties):
     key, model = provider_config()
     if not key:
         raise ProviderUnavailable('Groq is not configured. Local matching remains available.')
-    with _lock:
-        now = time.monotonic()
-        _calls[:] = [t for t in _calls if now - t < 60]
-        if len(_calls) >= 8:
-            raise ProviderUnavailable('Groq request limit reached. Please wait a minute; local matching remains available.')
-        _calls.append(now)
     if not _slots.acquire(blocking=False):
         raise ProviderUnavailable('Groq is busy. Local matching remains available.')
     schema = dict(type='object', properties=properties, required=list(properties), additionalProperties=False)

@@ -49,6 +49,17 @@ class ApiTests(unittest.TestCase):
         self.temp.cleanup()
     def call(self, method, path, body=None, token=None):
         return asyncio.run(request(method,path,body,token))
+    def test_validation_does_not_echo_private_input(self):
+        status, body = self.call('POST', '/api/auth/login', {'password':'private-example'})
+        self.assertEqual(status, 422)
+        self.assertNotIn('private-example', str(body))
+
+    def test_emergency_spelling_variants_bypass_provider(self):
+        with patch.object(api.groq, 'structured', side_effect=AssertionError('unexpected provider call')):
+            for text in ['I can’t breathe', 'I cant breathe', 'I can not breathe', 'I cannot   breathe']:
+                result = api.recommendations(api.Search(message=text, use_groq=True))
+                self.assertTrue(result['emergency_guidance_required'], text)
+
     def test_report_expiry_without_version_change(self):
         planning.worker()
         with patch.object(db, 'now', return_value='2099-01-01T00:00:00Z'):

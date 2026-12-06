@@ -4,7 +4,8 @@ import json
 from datetime import datetime, timezone
 from uuid import uuid4
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import RedirectResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict, AliasChoices
 from . import db, planning
@@ -17,9 +18,17 @@ from . import groq
 
 app = FastAPI(title='HEX central hospital system')
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    # FastAPI includes submitted values (sometimes the entire login or case) by default.
+    errors = [dict(loc=e['loc'], msg=e['msg'], type=e['type']) for e in exc.errors()]
+    return JSONResponse(status_code=422, content={'detail': errors})
+
 @app.middleware('http')
 async def fresh_local_interfaces(request, call_next):
     response = await call_next(request)
+    if request.url.path.startswith('/api/'):
+        response.headers['Cache-Control'] = 'no-store'
     if request.url.path == '/' or request.url.path.startswith(('/find-care', '/hospital')):
         response.headers['Cache-Control'] = 'no-store, max-age=0'
         response.headers['Pragma'] = 'no-cache'
@@ -127,8 +136,6 @@ def recommendations(payload: Search):
     if payload.requested_specialty:
         needs['requested_specialty'] = payload.requested_specialty
     needs['requested_resources'] = sorted(set(needs['requested_resources']) | set(payload.requested_resources))
-    if (payload.requested_specialty or payload.requested_resources) and not needs['symptom_tags']:
-        needs['clarification'] = None
     result = match_care(needs, payload.zone_id, hospitals, datetime.now(timezone.utc))
     result['interpretation'] = needs
     result['provider_notice'] = needs['provider_notice']

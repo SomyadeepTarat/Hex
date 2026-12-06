@@ -19,7 +19,7 @@ CUES = {
  'diarrhea': ['diarrhea', 'diarrhoea'], 'rash': ['rash', 'itchy skin', 'skin irritation'],
  'joint_pain': ['joint pain', 'knee pain', 'ankle pain', 'sprained ankle'],
  'child_care': ['my child', 'my baby', 'pediatric', 'paediatric']}
-RED_FLAGS = ['severe difficulty breathing', 'severe breathing difficulty', 'cannot breathe', "can't breathe", 'gasping', 'unconscious', 'uncontrolled bleeding', 'chest pain', 'severe chest pain', 'crushing chest pain', 'blue lips', 'face drooping', 'slurred speech', 'sudden worst headache', 'sudden weakness on one side', 'severe stomach ache', 'severe stomach pain', 'severe abdominal pain', 'severe tummy pain', 'sudden stomach pain', 'sudden abdominal pain', 'vomiting blood']
+RED_FLAGS = ['severe difficulty breathing', 'severe breathing difficulty', 'cannot breathe', "can't breathe", 'cant breathe', 'can not breathe', 'gasping', 'unconscious', 'uncontrolled bleeding', 'chest pain', 'severe chest pain', 'crushing chest pain', 'blue lips', 'face drooping', 'slurred speech', 'sudden worst headache', 'sudden weakness on one side', 'severe stomach ache', 'severe stomach pain', 'severe abdominal pain', 'severe tummy pain', 'sudden stomach pain', 'sudden abdominal pain', 'vomiting blood']
 
 def mentions(text, phrase):
     for m in re.finditer(r'(?<!\w)' + re.escape(phrase) + r'(?!\w)', text):
@@ -30,7 +30,7 @@ def mentions(text, phrase):
     return False
 
 def interpret(message, selected, use_groq=False, preferences=None):
-    text = message.lower().replace('_', ' ')
+    text = " ".join(message.lower().replace('_', ' ').replace("’", "'").split())
     normalized = {s.strip().lower().replace(' ', '_') for s in selected}
     aliases = {'stomach_ache':'stomach_pain', 'stomachache':'stomach_pain', 'abdominal_pain':'stomach_pain', 'tummy_ache':'stomach_pain', 'breathlessness':'shortness_of_breath','nausea':'vomiting','cannot_breathe':'severe_breathing_difficulty','chest_pain':'severe_chest_pain','blue_lips':'severe_breathing_difficulty'}
     normalized = {aliases.get(s,s) for s in normalized}
@@ -90,7 +90,10 @@ def interpret(message, selected, use_groq=False, preferences=None):
             if parsed['is_health_concern'] and not tags:
                 tags.add('general_concern')
             if unmatched and not preferences.get('specialty'):
-                question = f'The listed hospitals do not report the requested service ({unmatched}). Contact a facility to confirm it, or explicitly choose general medicine for an initial assessment option.'
+                # Only echo a single service term already supplied by the visitor.
+                term = unmatched.lower()
+                suffix = f' ({term})' if re.fullmatch('[a-z]{2,40}', term) and term in text.split() else ''
+                question = f'The listed hospitals do not report the requested service{suffix}. Contact a facility to confirm it, or explicitly choose general medicine for an initial assessment option.'
             if not parsed['is_health_concern'] and not normalized and not specialty and not resources:
                 question = 'This finder helps with health concerns and hospital services. Please describe your health concern or choose a care preference.'
 
@@ -103,9 +106,12 @@ def interpret(message, selected, use_groq=False, preferences=None):
             emergency |= parsed['emergency'] or bool(tags & EMERGENCY)
             source = 'groq'
             if tags or specialty or resources:
-                follow_up = parsed['clarification']
+                # Treat generated prose as a signal, never as patient instructions.
+                if parsed['clarification']:
+                    follow_up = 'How long has this been happening?'
             else:
-                question = question or parsed['clarification']
+                if parsed['clarification']:
+                    question = question or 'Please describe your concern or select the service you need.'
         except groq.ProviderUnavailable as exc:
             provider_notice = str(exc)
         except (ValueError, TypeError):
@@ -179,7 +185,10 @@ def match_care(needs, zone_id, hospitals, now):
     def fact(text, required=True):
         facts.append(dict(id=f'f{len(facts)+1}', text=text, required=required))
     if selected:
-        label = preferred.replace('_',' ') if preferred else service
+        confirmed = preferred in selected['specialties'] and selected['capabilities_freshness_state'] == 'current'
+        label = preferred.replace('_',' ') if confirmed else service
+        if preferred and not confirmed:
+            fact(f"This is an assessment option. Current {preferred.replace('_', ' ')} expertise is unconfirmed.")
         fact(f"{selected['name']} is suggested because it reports {label} support and is accepting patients with a current operational report.")
         if selected['distance_km'] is not None:
             fact(f"Its distance is {selected['distance_km']} km in this synthetic demonstration; this is not a real travel-distance estimate.")

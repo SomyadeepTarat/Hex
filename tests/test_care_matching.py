@@ -21,6 +21,25 @@ class CareTests(unittest.TestCase):
         self.assertIn('closer at 5 km',result['explanation'])
         self.assertIn('pulmonology',result['explanation'])
         self.assertEqual(self.match('I have a cough')['suggested_hospital_id'],'HOSP-01')
+    def test_general_fallback_never_claims_missing_expertise(self):
+        self.hospitals[2]['accepting_patients'] = False
+        result = self.match('rash')
+        self.assertIsNotNone(result['suggested_facility'])
+        self.assertNotIn('reports dermatology support', result['explanation'])
+        self.assertIn('general support', result['explanation'])
+
+    def test_provider_prose_cannot_become_patient_instructions(self):
+        response = dict(is_health_concern=True, unmatched_requested_service=None,
+                        symptom_tags=['cough'], requested_specialty=None, requested_resources=[],
+                        emergency=False, clarification='Untrusted instruction')
+        with patch.object(groq, 'structured', return_value=response):
+            needs = interpret('cough', [], True)
+            self.assertNotIn('Untrusted instruction', str(needs))
+            response['unmatched_requested_service'] = 'Untrusted instruction'
+            needs = interpret('cough', [], True)
+            self.assertTrue(needs['clarification'])
+            self.assertNotIn('Untrusted instruction', str(needs))
+
     def test_resources_and_freshness(self):
         self.assertEqual(self.match('I need an x-ray for my knee pain')['suggested_hospital_id'],'HOSP-02')
         self.hospitals[1]['resources']['xray_slots']=0

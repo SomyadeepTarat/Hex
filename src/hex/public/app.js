@@ -17,7 +17,16 @@ function reset(){stage='symptoms';search=null;lastNeeds=null;sequence++;busy=fal
 function edit(){stage='symptoms';search=null;lastNeeds=null;sequence++;busy=false;$('search-form').hidden=false;$('symptom-step').hidden=false;$('zone-step').hidden=true;$('results').innerHTML='';$('error').textContent='';setBusy(false);$('description').focus();}
 function setBusy(value){$('search-form').querySelectorAll('button').forEach(b=>b.disabled=value);}
 $('restart').onclick=reset;$('edit-symptoms').onclick=edit;
+document.querySelectorAll('[data-example]').forEach(button=>{
+  button.onclick=()=>{
+    reset();
+    $('description').value=button.dataset.example;
+    $('description').focus();
+  };
+});
 function renderOptions(data,automatic=false){
+  // A report change cannot resolve a warning or a question about the user's intent.
+  if(data.emergency_guidance_required || data.outcome==='clarification_required') search=null;
   if(data.emergency_guidance_required){$('results').innerHTML=`<div class="warning"><b>Seek immediate emergency assistance</b><p>${esc(data.guidance)}</p></div><button class="text-button" id="edit-request">Edit my request</button>`;$('edit-request').onclick=edit;return;}
   const needs=data.interpretation;lastNeeds=needs;const chosen=data.suggested_facility;
   const understood=needs.symptom_tags.length?needs.symptom_tags.map(label).join(', '):needs.requested_specialty||needs.requested_resources.length?'a service request':'no supported care category yet';
@@ -29,7 +38,7 @@ async function askForOptions(automatic=false){
   if(!search||busy)return false;busy=true;const number=++sequence;if(!automatic){$('error').textContent='Comparing current reports and care needs…';setBusy(true);}
   const input={...search};if(automatic){input.use_groq=false;if(lastNeeds){input.symptoms=lastNeeds.symptom_tags;input.requested_specialty=search.requested_specialty||lastNeeds.requested_specialty;input.requested_resources=[...new Set([...search.requested_resources,...lastNeeds.requested_resources])];}}
   try{const data=await api('recommendations',input);if(number!==sequence)return false;renderOptions(data,automatic);stage='results';$('search-form').hidden=true;$('error').textContent='';if(!automatic)message(data.emergency_guidance_required?'Seek immediate help; do not wait for hospital matching.':data.suggested_facility?'Here is the reported option that fits your request, and why.':data.title||'Here is what could and could not be confirmed.');return true;
-  }catch(error){if(number===sequence){$('error').textContent=error.name==='AbortError'?'The request timed out. Please try again.':`Could not refresh care options: ${error.message}`;if(automatic)$('results').innerHTML='<p class="empty">Previous suggestions may be out of date. Edit your request and try again.</p>'; }return false;
+  }catch(error){if(number===sequence){$('error').textContent=error.name==='AbortError'?'The request timed out. Please try again.':`Could not refresh care options: ${error.message}`;if(automatic){$('results').innerHTML='<p class="empty">Previous suggestions may be out of date.</p><button id="edit-request" class="text-button">Edit my request</button>';$('edit-request').onclick=edit;} }return false;
   }finally{if(number===sequence){busy=false;setBusy(false);}}
 }
 $('search-form').onsubmit=async event=>{
@@ -52,7 +61,8 @@ async function refreshReports(){
   try{const data=await api('hospitals');renderReports(data.hospitals);$('connection').textContent=`Reports checked ${new Date().toLocaleTimeString()}`;
     const zones=JSON.stringify(data.zones);if(zones!==zoneSignature){const previous=$('zone').value;$('zone').innerHTML='<option value="">Any zone</option>'+data.zones.map(z=>`<option value="${esc(z.zone_id)}">${esc(z.display_name)} · ${esc(z.zone_id)}</option>`).join('');$('zone').value=previous;zoneSignature=zones;}
     const next=JSON.stringify(data.hospitals)+data.hospitals.map(h=>[h.reported_at,h.capabilities_reported_at].map(t=>{const age=Date.now()-Date.parse(t);return Number.isFinite(age)&&age>=0&&age<=900000;}).join()).join();
-    if(stage==='results'&&search&&signature&&next!==signature){if(busy)return;if(!await askForOptions(true))return;}
+    if(search&&next!==signature&&busy)return;
+    if(stage==='results'&&search&&next!==signature){if(!await askForOptions(true))return;}
     signature=next;
   }catch(error){$('connection').textContent='Hospital reports offline · previous information may be stale';}finally{polling=false;}
 }
