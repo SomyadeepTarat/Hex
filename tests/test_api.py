@@ -49,6 +49,36 @@ class ApiTests(unittest.TestCase):
         self.temp.cleanup()
     def call(self, method, path, body=None, token=None):
         return asyncio.run(request(method,path,body,token))
+    def test_validation_does_not_echo_private_input(self):
+        status, body = self.call('POST', '/api/auth/login', {'password':'private-example'})
+        self.assertEqual(status, 422)
+        self.assertNotIn('private-example', str(body))
+
+    def test_emergency_spelling_variants_bypass_provider(self):
+        with patch.object(api.groq, 'structured', side_effect=AssertionError('unexpected provider call')):
+            for text in ['I can’t breathe', 'I cant breathe', 'I can not breathe', 'I cannot   breathe']:
+                result = api.recommendations(api.Search(message=text, use_groq=True))
+                self.assertTrue(result['emergency_guidance_required'], text)
+
+    def test_report_expiry_without_version_change(self):
+        planning.worker()
+        with patch.object(db, 'now', return_value='2099-01-01T00:00:00Z'):
+            state = planning.state()
+        self.assertFalse(state['outdated'])
+        self.assertEqual(set(state['stale_hospitals']), {'HOSP-01', 'HOSP-02', 'HOSP-03'})
+
+    def test_navigation_tracks_live_acceptance(self):
+        def scores():
+            return self.call('GET', '/api/planning/state', token=self.hospital)[1]['navigation']
+        before = scores()
+        self.assertEqual(before['total'], 30)
+        self.assertEqual(before['matched'] + before['unmatched'], 30)
+        self.assertEqual(before['matched'] - before['nearest'], before['redirected'])
+        self.call('PUT', '/api/hospitals/HOSP-01/status',
+                  dict(staffed_general_beds=120, occupied_general_beds=100, accepting_patients=False),
+                  self.hospital)
+        self.assertLess(scores()['nearest'], before['nearest'])
+
     def test_permissions(self):
         self.assertEqual(self.call('POST','/api/planning/run')[0],401)
         self.assertEqual(self.call('GET','/api/audit')[0],401)

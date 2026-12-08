@@ -1,5 +1,8 @@
 """Seeded scenario generation and general-bed queue simulation, standard library only."""
 import random
+from datetime import datetime, timezone
+from .reporting import reporting_day
+from .care_matching import age_state
 from math import exp
 from .facility_recommendation import records
 
@@ -9,8 +12,17 @@ def generate_futures(cases, hospitals, settings):
         raise ValueError('scenario_count must be 1..500 and horizon_days 1..60')
     rng = random.Random(settings.get('seed', 42))
     hospitals = records(hospitals)
-    days = sorted({str(c['reported_at'])[:10] for c in cases})[-3:]
-    rates = {h['hospital_id']: sum(c['hospital_id'] == h['hospital_id'] and str(c['reported_at'])[:10] in days and (c['admitted'] is True or str(c['admitted']).lower() == 'true') for c in cases) / max(len(days), 1) for h in hospitals}
+    dated = [(reporting_day(c['reported_at']), c) for c in cases]
+    end = max((day for day, _ in dated), default=None)
+    rates = {}
+    for hospital in hospitals:
+        hid = hospital['hospital_id']
+        rows = [(day, c) for day, c in dated if c['hospital_id'] == hid and (end-day).days < 7]
+        days = len({day for day, _ in rows})
+        if not days and hid not in settings.get('admission_rates', {}):
+            raise ValueError(f'{hid} has no reports in the latest seven days. Restore reporting before planning.')
+        if days:
+            rates[hid] = sum(str(c['admitted']).lower() == 'true' for _, c in rows) / days
     rates.update(settings.get('admission_rates', {}))
     futures = []
     for index in range(count):
@@ -19,7 +31,7 @@ def generate_futures(cases, hospitals, settings):
         futures.append(dict(scenario_id=index, growth_rate=growth, length_of_stay_days=los, arrivals=arrivals))
     return futures
 
-def simulate(future, statuses, extra_beds=None, transfer_limits=None):
+def simulate(future, statuses, extra_beds=None, transfer_limits=None, *, as_of=None):
     statuses = records(statuses)
     extra_beds, transfer_limits = extra_beds or {}, transfer_limits or {}
     capacity, occupancy = {}, {}
@@ -30,6 +42,9 @@ def simulate(future, statuses, extra_beds=None, transfer_limits=None):
             raise ValueError('Simulation requires valid reported staffed capacity and occupancy')
         capacity[hid] = staffed + extra_beds.get(hid, 0)
         occupancy[hid] = float(occupied)
+    now = as_of or datetime.now(timezone.utc)
+    receivers = {s["hospital_id"] for s in statuses if s.get("accepting_patients") in (True, 1)
+                 and age_state(s.get("reported_at"), now) == "current"}
     backlog = {hid: 0.0 for hid in capacity}
     unmet, transfers, daily = 0.0, 0.0, []
     for arrivals in future['arrivals']:
@@ -37,7 +52,7 @@ def simulate(future, statuses, extra_beds=None, transfer_limits=None):
         for sender in sorted(capacity):
             remaining = min(max(0, demand[sender] - capacity[sender]), transfer_limits.get(sender, 0))
             for receiver in sorted(capacity):
-                if receiver == sender:
+                if receiver == sender or receiver not in receivers:
                     continue
                 moved = min(remaining, max(0, capacity[receiver] - demand[receiver]))
                 demand[sender] -= moved

@@ -14,7 +14,7 @@ def run_analysis(cases, hospitals, zones, statuses, constraints, settings):
     zone_ids = {z['zone_id'] for z in zones}
     if any(h['zone_id'] not in zone_ids for h in hospitals) or any(c['hospital_id'] not in ids or c['zone_id'] not in zone_ids for c in cases):
         raise ValueError('Unknown hospital or zone reference')
-    detection = detect_surge(cases)
+    detection = detect_surge(cases, hospital_ids=ids)
     from .ml import forecast_cases
     ml, rates = forecast_cases(cases, hospitals)
     futures = generate_futures(cases, hospitals, {**settings, 'admission_rates': rates})

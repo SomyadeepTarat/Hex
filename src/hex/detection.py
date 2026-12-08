@@ -2,16 +2,18 @@
 from collections import Counter
 from datetime import timedelta
 from math import sqrt
-from .facility_recommendation import timestamp
+from .reporting import reporting_day
 
-def detect_surge(cases, baseline_days=14, recent_days=3):
+def detect_surge(cases, baseline_days=14, recent_days=3, hospital_ids=None):
     if baseline_days < 7 or recent_days < 1:
         raise ValueError('Use at least seven baseline days and one recent day')
     daily = Counter()
+    observed = set()
     dates = []
     for case in cases:
-        day = timestamp(case['reported_at']).date()
+        day = reporting_day(case['reported_at'])
         dates.append(day)
+        observed.add((case.get('hospital_id'), day))
         symptoms = case['symptoms'].split('|') if isinstance(case['symptoms'], str) else case['symptoms']
         if {'cough', 'shortness_of_breath'} & set(symptoms):
             daily[day] += 1
@@ -19,7 +21,9 @@ def detect_surge(cases, baseline_days=14, recent_days=3):
         return dict(alert=False, sufficient_history=False, daily_counts=[], explanation='No hospital case signals')
     end = max(dates)
     start = end - timedelta(days=baseline_days + recent_days - 1)
-    sufficient = min(dates) <= start
+    hospitals = hospital_ids or {hid for hid, _ in observed}
+    sufficient = all((hid, start + timedelta(days=i)) in observed
+                     for hid in hospitals for i in range(baseline_days + recent_days))
     baseline = [daily[start + timedelta(days=i)] for i in range(baseline_days)]
     recent = [daily[end - timedelta(days=i)] for i in range(recent_days)]
     mean = sum(baseline) / baseline_days

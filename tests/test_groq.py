@@ -6,10 +6,6 @@ from urllib.error import HTTPError
 from src.hex import groq, config
 
 class GroqTransportTests(unittest.TestCase):
-    def setUp(self):
-        self.saved=list(groq._calls);groq._calls.clear()
-    def tearDown(self):
-        groq._calls[:]=self.saved
     def test_valid_response_and_bounded_private_request(self):
         output={'status':'ok'}
         raw=json.dumps(dict(choices=[dict(finish_reason='stop',message=dict(content=json.dumps(output)))])).encode()
@@ -36,6 +32,12 @@ class GroqTransportTests(unittest.TestCase):
         self.assertIn('403',str(caught.exception))
         with patch.object(groq,'provider_config',return_value=('test-credential','test-model')),patch.object(groq,'urlopen',return_value=io.BytesIO(b'{"status":"incomplete"}')):
             with self.assertRaises(groq.ProviderUnavailable):groq.structured('task',{}, {'status':{'type':'string'}})
+    def test_repeated_sequential_requests_have_no_local_minute_cap(self):
+        raw = json.dumps({'choices':[{'finish_reason':'stop','message':{'content':'{"status":"ok"}'}}]}).encode()
+        with patch.object(groq, 'provider_config', return_value=('test', 'model')), patch.object(groq, 'urlopen', side_effect=lambda *a, **kw: io.BytesIO(raw)):
+            for _ in range(10):
+                self.assertEqual(groq.structured('task', {}, {'status':{'type':'string'}}), {'status':'ok'})
+
     def test_missing_key_never_calls_network(self):
         with patch.object(groq,'provider_config',return_value=('','test-model')),patch.object(groq,'urlopen') as call:
             with self.assertRaises(groq.ProviderUnavailable):groq.structured('task',{}, {'status':{'type':'string'}})

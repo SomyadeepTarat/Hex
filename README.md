@@ -1,5 +1,9 @@
 # HEX — central hospital network
 
+For the hackathon, use the [rehearsed three-minute script, setup and judge Q&A](docs/presentation.md).
+
+Read the [India demo assumptions and pilot requirements](docs/india-pilot.md) before presenting. Use fictional inputs only.
+
 Two journeys, one backend and SQLite database:
 
 - **Patient:** select symptoms and area → see a suitable hospital, reasons, alternatives and current reported availability.
@@ -83,7 +87,7 @@ GROQ_MODEL=openai/gpt-oss-20b
 
 Restart the server after configuration changes, then explicitly check **Use Groq** in the patient finder. Your symptom description and selected tags are sent to Groq only for that submitted request. Public requests are not persisted as cases or stored in ordinary application logs. No API key is returned to the browser. A configured key is not a guarantee of working billing/model permissions; provider errors are shown, with a local fallback.
 
-Groq extracts allowlisted symptom tags; inferred specialist/resource requirements need confirmation instead of silently becoming hard requirements. For explanations, Groq selects and orders IDs of server-verified factual sentences. The app renders those sentences verbatim, so the model cannot invent capabilities, distances or a different hospital. This is deliberately grounded explanation curation rather than unrestricted clinical prose. Emergency cues bypass model requests. Groq uses the official Groq Chat Completions endpoint with structured outputs, a 12-second request timeout, at most 1,000 output tokens per call, and a process-wide limit of eight calls per minute. A free-text submission uses at most two calls; automatic five-second refreshes use local matching and make no Groq requests.
+Groq extracts allowlisted symptom tags; inferred specialist/resource requirements need confirmation instead of silently becoming hard requirements. For explanations, Groq selects and orders IDs of server-verified factual sentences. The app renders those sentences verbatim, so the model cannot invent capabilities, distances or a different hospital. This is deliberately grounded explanation curation rather than unrestricted clinical prose. Emergency cues bypass model requests. Groq uses the official Groq Chat Completions endpoint with structured outputs, a 12-second request timeout, at most 1,000 output tokens per call, and a maximum of three simultaneous calls per process. There is no local per-minute cap. Provider quotas still apply. Keep this unauthenticated demo on loopback. A free-text submission uses at most two calls; automatic five-second refreshes use local matching and make no Groq requests.
 
 References: [Groq structured outputs](https://console.groq.com/docs/structured-outputs). Emergency bypass cues include severe breathing difficulty and chest pain; see [NHS symptom guidance](https://www.nhs.uk/symptoms/shortness-of-breath/). The finite demo cue list is not a validated triage system.
 
@@ -146,3 +150,11 @@ Existing process environment values take precedence over `.env`. Keep credential
 ### License and third-party code
 
 Project code is available under the [MIT License](LICENSE). Bundled Three.js retains its [upstream license notice](src/hex/public/vendor/THREE-LICENSE.txt); dependencies retain their respective licenses. Optional Groq use requires a separate provider account.
+
+## Demonstrating simulated social impact
+
+In the hospital workspace, refresh fictional reports as administrator, load Surge and inspect **Simulated social impact**. Allow additional staffed beds at one hospital and wait for recomputation. Switch to Normal to compare. Expand daily waiting demand to see when queues form.
+
+Hospital bars compare means across identical seeded futures. Each metric has its own scale. The percentage divides baseline minus selected mean unmet bed-days by baseline mean unmet bed-days. A zero baseline has no percentage. Ranking still prioritises worst-case unmet demand. Costs are illustrative units. A bed-day is a unit of waiting demand, so these results cannot establish individual outcomes.
+
+The navigation comparison uses current reports independently of the saved plan. It exhaustively pairs three mapped hospital zones with cough, stomach pain, each of five specialties and each of three resources. Every request weighs equally. Nearest chooses minimum synthetic distance with hospital ID breaking ties. Both methods use the same reported eligibility criteria and all requests remain in the denominator, including abstentions. Extra distance averages only matched requests. Refresh synthetic reports to reproduce fresh conditions. This exercise checks routing behaviour against rules, without clinical ground truth or patient search data.

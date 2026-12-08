@@ -35,7 +35,7 @@ flowchart TD
 4. Results explain inclusion/exclusion and distinguish missing data, stale reports, unavailable requirements and unclear requests. Emergency cues bypass ordinary matching and provider calls.
 5. The browser refreshes options locally every five seconds without further Groq requests. Public searches are not persisted as case signals.
 
-Groq receives submitted text/tags only when enabled. Structured outputs restrict extraction; inferred hard requirements require confirmation. Explanations select server-verified sentence IDs rather than inventing clinical claims. Provider errors fall back to local behavior. The integration has timeouts, output bounds and a shared rate limit.
+Groq receives submitted text/tags only when enabled. Structured outputs restrict extraction; inferred hard requirements require confirmation. Explanations select server-verified sentence IDs rather than inventing clinical claims. Provider errors fall back to local behavior. The integration has timeouts, output bounds and a three-request concurrency ceiling. Provider quotas still apply. The local demo has no per-minute cap.
 
 ## Hospital reporting and planning flow
 
